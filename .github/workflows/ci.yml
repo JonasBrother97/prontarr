@@ -132,8 +132,8 @@ jobs:
           python3 -c 'import json,sys; h=json.load(sys.stdin); assert h["status"]=="ok" and h["live_actions_enabled"] is False' < "$RUNNER_TEMP/prontarr-baseline-health.json"
           curl --fail --silent --show-error --max-time 10 \
             --header 'Content-Type: application/json' --data-binary @docs/example-input.json \
-            http://127.0.0.1:5882/api/simulate |
-            python3 -c 'import json,sys; d=json.load(sys.stdin); assert d["action"]=="download_compact" and d["candidate_id"]=="compact" and d["may_remove_first_copy"] is False'
+            --output "$RUNNER_TEMP/prontarr-baseline-simulation.json" http://127.0.0.1:5882/api/simulate
+          python3 -c 'import json,sys; d=json.load(sys.stdin); assert d["action"]=="download_compact" and d["candidate_id"]=="compact" and d["may_remove_first_copy"] is False' < "$RUNNER_TEMP/prontarr-baseline-simulation.json"
     needs:
       - build
   syft:
