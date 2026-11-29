@@ -55,7 +55,7 @@ Reported seeds are an availability hint, not a speed guarantee. Releases must sa
 
 ### Docker
 
-The published image currently targets **Linux amd64**. Use an explicit release tag:
+The published image currently targets **Linux amd64**. Set `PRONTARR_VERSION` to an explicit [Docker Hub tag](https://hub.docker.com/r/jonasbrother97/prontarr/tags):
 
 ```sh
 docker volume create prontarr-data
@@ -63,7 +63,7 @@ docker run -d --name prontarr \
   --restart unless-stopped \
   -p 127.0.0.1:5882:5882 \
   -v prontarr-data:/data \
-  jonasbrother97/prontarr:0.4.0-alpha.9
+  "jonasbrother97/prontarr:${PRONTARR_VERSION:?Set PRONTARR_VERSION to a published tag}"
 ```
 
 Open [http://127.0.0.1:5882](http://127.0.0.1:5882). This starts the UI and simulator with live execution disabled. Configure private service connections using the [connection guide](docs/connections.md), then follow the [execution guide](docs/execution.md) for the guarded pilot.

@@ -336,7 +336,7 @@ function App() {
               ? t("System unavailable")
               : t("Connecting…")}
           <small>
-            {t("v{{version}} · Alpha", { version: "0.4.0-alpha.9" })}
+            {t("v{{version}} · Alpha", { version: __PRONTARR_VERSION__ })}
           </small>
         </div>
       </aside>

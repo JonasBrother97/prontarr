@@ -5,6 +5,7 @@ COPY frontend/package.json frontend/package-lock.json ./
 RUN npm ci --ignore-scripts
 COPY frontend/index.html frontend/tsconfig.json frontend/vite.config.ts ./
 COPY frontend/src ./src
+COPY build.zig.zon ../build.zig.zon
 RUN npm run build
 
 FROM debian:trixie-slim AS toolchain

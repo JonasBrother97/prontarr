@@ -4,8 +4,10 @@ import concurrent.futures
 import json
 import os
 from pathlib import Path
+import re
 import socket
 import subprocess
+import sys
 import tempfile
 import time
 import unittest
@@ -109,6 +111,24 @@ class ApiTests(unittest.TestCase):
             self.assertEqual(status, 200)
             self.assertEqual(headers.get_content_type(), content_type)
             self.assertGreater(len(body), 100)
+
+    def test_release_version_matches_manifest_and_frontend(self):
+        manifest = (ROOT / 'build.zig.zon').read_text()
+        version = re.search(r'^\s*\.version\s*=\s*"([^"]+)",', manifest, re.MULTILINE)[1]
+        status, health, _ = request('/api/health')
+        self.assertEqual(status, 200)
+        self.assertEqual(health['version'], version)
+        status, bundle, _ = request('/app.js')
+        self.assertEqual(status, 200)
+        self.assertIn(version.encode(), bundle)
+
+        command = [sys.executable, str(ROOT / 'tests/verify_release_version.py')]
+        options = {'input': json.dumps(health), 'text': True, 'capture_output': True}
+        match = subprocess.run(command + ['v' + version], **options)
+        self.assertEqual(match.returncode, 0, match.stderr)
+        mismatch = subprocess.run(command + ['v' + version + '-wrong'], **options)
+        self.assertNotEqual(mismatch.returncode, 0)
+        self.assertIn('does not match the runtime version', mismatch.stderr)
 
     def test_compact_selected_before_existing_4k_candidate(self):
         status, decision, _ = request('/api/simulate', self.example())

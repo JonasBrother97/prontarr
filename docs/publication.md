@@ -27,4 +27,6 @@ Follow the [trunk-based contribution flow](../CONTRIBUTING.md): integrate into `
 
 The CI Docker test build passed on GitHub. CI also builds the final runtime image and checks its health endpoint, non-root UID and disabled-by-default execution before release. Local Docker builds need a running Docker daemon.
 
-Versioned prereleases start at `0.4.0-alpha.1`; for this release use `docker pull jonasbrother97/prontarr:0.4.0-alpha.9`. Pre-release tags do not update `latest`.
+`build.zig.zon` defines the application version. The startup log, health endpoint and frontend use that version. Update the manifest and changelog before tagging. Release CI checks that the shipped executable reports the tag version and that the OCI version and revision labels match the release.
+
+Choose a published [Docker Hub tag](https://hub.docker.com/r/jonasbrother97/prontarr/tags). Pre-release tags do not update `latest`.
