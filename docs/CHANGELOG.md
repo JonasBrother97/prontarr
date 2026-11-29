@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.4.0-alpha.10 — Consistent application versions
+
+- Use the version from the Zig package manifest in the frontend, startup logs, and health endpoint.
+- Validate the release tag and OCI metadata before publishing the image.
+
 ## 0.4.0-alpha.9 — Baseline runtime compatibility
 
 - Gate container publication on startup and simulation under an emulated x86-64 CPU with AVX disabled.
