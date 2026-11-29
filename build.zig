@@ -5,6 +5,10 @@ pub fn build(b: *std.Build) void {
     const httpz = b.dependency("httpz", .{ .target = target, .optimize = optimize });
     const zqlite = b.dependency("zqlite", .{ .target = target, .optimize = optimize });
     const mod = b.createModule(.{ .root_source_file = b.path("src/main.zig"), .target = target, .optimize = optimize, .link_libc = true });
+    const package = @import("build.zig.zon");
+    const info = b.addOptions();
+    info.addOption([]const u8, "version", package.version);
+    mod.addOptions("build_info", info);
     const curl = b.addTranslateC(.{ .root_source_file = b.path("src/curl.h"), .target = target, .optimize = optimize });
     curl.linkSystemLibrary("curl", .{});
     mod.addImport("curl", curl.createModule());
