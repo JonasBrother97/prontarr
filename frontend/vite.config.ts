@@ -2,9 +2,13 @@ import { readFileSync } from "node:fs";
 import { defineConfig } from "vite";
 import react from "@vitejs/plugin-react";
 
-const manifest = readFileSync(new URL("../build.zig.zon", import.meta.url), "utf8");
-const version = /^\s*\.version\s*=\s*"([^"]+)",\s*$/m.exec(manifest)?.[1];
-if (!version) throw new Error("Missing version in build.zig.zon");
+import { manifestVersion } from "./src/version.ts";
+
+const manifest = readFileSync(
+  new URL("../build.zig.zon", import.meta.url),
+  "utf8",
+);
+const version = manifestVersion(manifest);
 
 export default defineConfig({
   define: { __PRONTARR_VERSION__: JSON.stringify(version) },
