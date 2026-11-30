@@ -54,7 +54,7 @@ jobs:
             history+=("${build_ref##*/}")
           fi
           if "${history[@]}" > "$RUNNER_TEMP/runtime-history.jsonl" 2>&1; then
-            python3 scripts/build_timings.py < "$RUNNER_TEMP/runtime-history.jsonl" >> "$GITHUB_STEP_SUMMARY"
+            python3 scripts/build_timings.py < "$RUNNER_TEMP/runtime-history.jsonl" | tee -a "$GITHUB_STEP_SUMMARY"
           else
             echo 'Runtime stage timings are unavailable because Buildx did not return a build record.' >> "$GITHUB_STEP_SUMMARY"
           fi
