@@ -20,6 +20,8 @@ Python helper and frontend unit coverage reports are passed to SonarQube; test f
 
 The container smoke job also runs the shipped executable under QEMU with AVX disabled and checks startup and a representative simulation. An AVX-512 probe must fail with an illegal instruction under the same emulated CPU model.
 
+The runtime build job summary reports dependency setup, frontend and Zig builds, and each contract shard separately. Cached steps are marked explicitly. Use the `cold_runtime_cache` workflow-dispatch input to compare an uncached runtime build with the default cache-enabled run. Timings may overlap because the contract stages run concurrently.
+
 Runtime builds refresh Debian security updates instead of reusing the runtime package layer. Fixable high/critical findings are summarized on the workflow page.
 
 The built runtime image is shared between jobs as a one-day artifact, so the smoke test, Syft and Trivy inspect the same image. Grype waits for the Syft SBOM; SonarQube waits only for the two coverage reports. Runtime reports and the SBOM are retained as workflow artifacts for 14 days. The image gates focus on vulnerabilities with available fixes; this does not mean unfixed issues are safe. npm/OSV policies are intentionally independent from the runtime gates. The only secret exception is the exact synthetic `user:secret` URI at the reserved `example.test` domain in `src/tests.zig`, limited to the URI detector and the test, gate and documentation paths (including historical copies). Gitleaks also permits the exact public SonarQube project identifier in its properties file; analysis tokens are never exempted. There are no blanket vulnerability allowlists or continue-on-error security gates.

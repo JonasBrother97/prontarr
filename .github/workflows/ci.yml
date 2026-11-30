@@ -7,7 +7,12 @@ name: Test and publish
       - v*
   pull_request:
     branches: [main]
-  workflow_dispatch: null
+  workflow_dispatch:
+    inputs:
+      cold_runtime_cache:
+        description: Skip importing the runtime build cache
+        type: boolean
+        default: false
 permissions:
   contents: read
 concurrency:
@@ -27,6 +32,7 @@ jobs:
           persist-credentials: false
       - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069
       - name: Build runtime and run API/controller integration tests
+        id: runtime
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc
         with:
           context: .
@@ -35,8 +41,23 @@ jobs:
           tags: prontarr:ci
           no-cache-filters: runtime
           push: false
-          cache-from: type=gha,scope=runtime
+          cache-from: ${{ !inputs.cold_runtime_cache && 'type=gha,scope=runtime' || '' }}
           cache-to: type=gha,scope=runtime,mode=max
+      - name: Summarize runtime build timings
+        if: ${{ !cancelled() }}
+        env:
+          BUILD_METADATA: ${{ steps.runtime.outputs.metadata }}
+        run: |
+          build_ref=$(jq -r '."buildx.build.ref" // empty' <<< "$BUILD_METADATA")
+          history=(docker buildx history logs --progress rawjson)
+          if [[ -n "$build_ref" ]]; then
+            history+=("${build_ref##*/}")
+          fi
+          if "${history[@]}" > "$RUNNER_TEMP/runtime-history.jsonl" 2>&1; then
+            python3 scripts/build_timings.py < "$RUNNER_TEMP/runtime-history.jsonl" >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo 'Runtime stage timings are unavailable because Buildx did not return a build record.' >> "$GITHUB_STEP_SUMMARY"
+          fi
       - name: Export runtime image
         run: docker save prontarr:ci --output "$RUNNER_TEMP/prontarr-image.tar"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
