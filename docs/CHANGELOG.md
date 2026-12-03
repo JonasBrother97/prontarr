@@ -4,6 +4,7 @@
 
 - Report BuildKit dependency, frontend, Zig compilation, and contract suite timings in CI, with cache hits identified separately.
 - Allow a manual runtime build to measure timings without importing the build cache.
+- Update the frontend development dependency cross-spawn to address GHSA-ghv9-86vm-4v8m.
 
 ## 0.4.0-alpha.10 — Consistent application versions
 
