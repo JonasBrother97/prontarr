@@ -12,7 +12,7 @@
     "lint": "eslint src tests vite.config.ts",
     "test:coverage": "node --experimental-test-coverage --test-reporter=spec --test-reporter-destination=stdout --test-reporter=lcov --test-reporter-destination=coverage/lcov.info --test tests/*.test.ts",
     "pretest:coverage": "node -e \"require('node:fs').mkdirSync('coverage', {recursive: true})\"",
-    "test:e2e": "npm run build && playwright test"
+    "test:e2e": "npm run build && playwright test --config e2e/playwright.config.ts"
   },
   "dependencies": {
     "@tanstack/react-query": "5.108.0",
