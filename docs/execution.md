@@ -1,6 +1,6 @@
 # Execution and recovery
 
-Execution is disabled by default. Manual analysis performs native GET searches without grabbing a release. Automatic queue intake explicitly opts into analysis followed by guarded execution.
+Execution is disabled by default. Manual analysis performs native GET searches without grabbing a release. Automatic intake explicitly opts into analysis followed by guarded execution.
 
 ## Standalone configuration
 
@@ -20,7 +20,7 @@ Add these fields to a private connections file (mode 0600), alongside the Arr an
 }
 ```
 
-IDs are examples. Start with a small allowlist. Set `allow_all_movies` and/or `allow_all_series` to true only when you intend to cover all monitored media in the corresponding Arr queue. Automatic mode requires standalone execution and checks queues every 15 seconds. A healthy VPN endpoint returning `{"healthy": true}` is mandatory before intake and upstream actions.
+IDs are examples. Start with a small allowlist. Set `allow_all_movies` and/or `allow_all_series` to true only when you intend to cover all monitored media in the corresponding Arr queue. Automatic mode requires standalone execution and checks for available monitored movies and aired missing episodes as well as existing Arr queue entries every 15 seconds. An Arr queue entry is optional for new plans. For example, a monitored movie added by Seerr with search-on-add disabled can enter directly through Prontarr. Each application admits at most one new missing-title plan per scan. A healthy VPN endpoint returning `{"healthy": true}` is mandatory before intake and upstream actions.
 
 Standalone mode stores exclusive ownership in the same SQLite database as jobs and effects; no external ownership server is needed. Never operate two databases/controllers against the same media scope. Stop the previous controller and migrate a consistent database before switching ownership modes.
 
@@ -33,7 +33,7 @@ With `standalone` left false, the earlier external coordinator remains supported
 ## Lifecycle and recovery
 
 1. Analyze native profile, language, approved releases, current file identities and optional torrent manifest.
-2. Review selected compact and upgrade sources, or let automatic mode start an allowed monitored queue item with a fresh analysis. Paused torrents, finished torrents and movies already in the library are skipped by intake.
+2. Review selected compact and upgrade sources, or let automatic mode start an allowed monitored missing title or queue item with a fresh analysis. Paused torrents, finished torrents and movies already in the library are skipped by intake.
 3. Claim ownership and verify VPN health. Adopt a verified compact original without grabbing it again. Otherwise record recovery state, pause a verified larger original below 10% progress and request compact releases through Arr. Existing progress is preserved.
 4. Wait for native file identities proving every selected item is available.
 5. Resume the original larger torrent after compact imports, or compare the selected new upgrade with the newly imported files using native quality groups, formats, minimum improvement and cutoffs. Keep the first copy available while the upgrade downloads.
@@ -74,7 +74,7 @@ Jobs retain their policy snapshot. Saving defaults affects new jobs; **Reanalyze
 
 Prontarr does not disable Cleanuparr, change Arr quality profiles, or add exclusion tags to torrents. Its standalone ownership table only prevents competing Prontarr plans; it does not lock other apps.
 
-Before submitting a release and while following a running plan, Prontarr rechecks the native Arr queue. If another app introduces a different download for the same movie or selected episode, Prontarr cancels its own plan, releases its internal ownership and restores only an original it previously paused. It leaves the replacement untouched and records its hash so automatic intake does not immediately take it over again. Other episodes are evaluated independently when their scope is known.
+Before submitting a release and while following a running plan, Prontarr rechecks the native Arr queue. If Arr presents a renamed queue entry or a hash different from the indexer hint, Prontarr can reconcile it with a submitted release using the scoped Arr grab history. If another app introduces a different download for the same movie or selected episode, Prontarr cancels its own plan, releases its internal ownership and restores only an original it previously paused. It leaves the replacement untouched and records its hash so automatic intake does not immediately take it over again. Other episodes are evaluated independently when their scope is known.
 
 An expected torrent that disappears from both the Arr queue and qBittorrent starts a removal grace period. Configure it with the positive integer `execution.download_removal_grace_seconds` (default 120). Prontarr checks Arr import history and the current library before confirming removal. The grace period survives a restart. On confirmed removal, Prontarr releases ownership and leaves the library and remaining torrents untouched. Automatic intake leaves that media scope to Arr until the plan is explicitly reanalyzed.
 

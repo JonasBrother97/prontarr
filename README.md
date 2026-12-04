@@ -87,7 +87,7 @@ For UI development, run `npm run dev --prefix frontend` alongside the backend. R
 
 ## Current boundaries
 
-- Standalone mode supports automatic monitored queue intake, existing torrent adoption/resume and selected-episode compact acquisition. Execution requires explicit configuration.
+- Standalone mode supports automatic intake of monitored missing titles and queued downloads, existing torrent adoption/resume and selected-episode compact acquisition. Execution requires explicit configuration.
 - A healthy VPN check and durable exclusive ownership are required. Standalone mode keeps ownership in SQLite; the legacy external coordinator is optional.
 - The server has no built-in authentication. Default local bindings and Host/Origin checks limit access; remote deployment needs a correctly configured authentication proxy.
 - Prontarr is a companion to existing Arr applications, not an indexer, download client or media server.
