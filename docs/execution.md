@@ -45,7 +45,7 @@ Only one process may operate a database, enforced by an OS file lock. Database, 
 
 ## Current limitations
 
-- This remains an experimental alpha. Unknown scope, quality, file identities, formats or upstream responses require review rather than guessed actions.
+- Unknown scope, quality, file identities, formats or upstream responses require review before execution.
 - Movies and selected episodes are supported. Pack manifests must identify selected video files exactly. Compact acquisition uses one single-episode release per missing episode, up to 64 episodes; it never assumes that all queue rows belong to actual files.
 - Already imported episodes are excluded from compact acquisition. All selected missing episodes must import before an original pack resumes.
 - A larger original at or above 10% progress is not interrupted. Manually paused originals are respected. Existing compact releases can be adopted even beyond that threshold.

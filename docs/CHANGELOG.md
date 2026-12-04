@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.4.0 — Stable release
+
+- Start automatic compact plans for eligible missing Radarr movies and Sonarr episodes, including requests added with search-on-add disabled.
+- Reconcile renamed Arr queue entries and changed torrent hashes using grab history so confirmed downloads stay attached to their plans.
+- Document automatic setup, initial and final quality profiles, import troubleshooting and safe cleanup of superseded torrents.
+
 ## 0.4.0-alpha.12 — Browser operator tests
 
 - Gate publication on browser tests covering profile settings, plan analysis and safe cancellation, and localized history on mobile.

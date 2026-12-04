@@ -225,7 +225,7 @@ function App() {
           <span className="brand-symbol">
             <Zap size={23} fill="currentColor" />
           </span>
-          prontarr<span className="alpha">alpha</span>
+          prontarr
         </a>
         <nav className="arr-navigation" aria-label={t("Main navigation")}>
           <button
@@ -336,7 +336,11 @@ function App() {
               ? t("System unavailable")
               : t("Connecting…")}
           <small>
-            {t("v{{version}} · Alpha", { version: __PRONTARR_VERSION__ })}
+            {__PRONTARR_VERSION__.split("+", 1)[0].includes("-")
+              ? t("v{{version}} · Pre-release", {
+                  version: __PRONTARR_VERSION__,
+                })
+              : t("v{{version}} · Stable", { version: __PRONTARR_VERSION__ })}
           </small>
         </div>
       </aside>

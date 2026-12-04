@@ -99,16 +99,6 @@ fieldset {
   height: 32px;
   border-radius: 0;
 }
-.alpha {
-  font-size: 9px;
-  letter-spacing: 0.4px;
-  font-weight: 500;
-  padding: 2px 5px;
-  border: 1px solid #575757;
-  border-radius: 2px;
-  color: #b7b7b7;
-  margin-left: auto;
-}
 .nav-label {
   color: #969696;
   font-size: 10px;
@@ -1014,9 +1004,6 @@ progress::-moz-progress-bar {
   .brand {
     height: 50px;
     padding: 0 16px;
-  }
-  .brand .alpha {
-    margin-left: 4px;
   }
   .nav-label,
   .sidebar-foot {

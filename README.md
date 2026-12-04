@@ -16,7 +16,7 @@ A two-stage download companion for **Radarr, Sonarr and qBittorrent**.
 
 </div>
 
-> **Alpha — guarded standalone execution.** Live actions are disabled by default.
+> **Guarded standalone execution.** Live actions are disabled by default.
 > Read the [execution requirements and recovery guide](docs/execution.md) before enabling them.
 
 ## Why Prontarr?

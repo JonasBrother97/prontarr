@@ -13,7 +13,7 @@
 
 ## Releases
 
-Release from a tested commit already integrated into `main`; create an annotated semantic-version tag such as `v0.4.0-alpha.3`. Tags identify immutable releases, rather than a separate development line.
+Release from a tested commit already integrated into `main`; create an annotated semantic-version tag such as `v0.4.0`. Tags identify immutable releases, rather than a separate development line.
 
 1. Integrate the change into `main` and wait for its required checks to pass.
 2. Update the version and changelog on `main`.
