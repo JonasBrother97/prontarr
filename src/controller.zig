@@ -296,48 +296,103 @@ pub const Runtime = struct {
         const policy = try self.readPolicy(a);
         for ([_]P.AppKind{ .radarr, .sonarr }) |app| {
             const conn = P.connection(self.config, app) catch continue;
-            const queue = try P.get(a, conn, "/api/v3/queue?page=1&pageSize=1000");
-            if ((J.num(queue, "totalRecords") orelse 1001) > 1000) continue;
-            for (J.items(queue, "records")) |record| {
-                const mid = J.num(record, if (app == .radarr) "movieId" else "seriesId") orelse continue;
-                const hash = J.str(record, "downloadId") orelse continue;
-                if (!J.validHash(hash)) continue;
-                const ref = P.Ref{ .app = app, .media_id = mid, .original_hash = try std.ascii.allocLowerString(a, hash) };
-                if (!self.allowed(ref)) continue;
-                {
-                    const db = try self.pool.acquire(self.io);
-                    defer self.pool.release(self.io, db);
-                    if (try db.row("SELECT 1 FROM intake_seen WHERE app=?1 AND media_id=?2 AND hash=?3", .{ @tagName(app), mid, ref.original_hash.? })) |row| {
-                        row.deinit();
-                        continue;
-                    }
-                    if (try db.row("SELECT 1 FROM live_jobs WHERE json_extract(state,'$.target.app')=?1 AND json_extract(state,'$.target.media_id')=?2 AND (json_extract(state,'$.stage') IN ('queued','analyzing','claiming','compact','upgrading') OR json_extract(state,'$.token') IS NOT NULL OR json_extract(state,'$.removal_confirmed') = 1)", .{ @tagName(app), mid })) |row| {
-                        row.deinit();
-                        continue;
-                    }
-                }
-                var torrent: ?J.Value = null;
-                for (J.array(torrents)) |item| if (std.ascii.eqlIgnoreCase(J.str(item, "hash") orelse "", hash)) {
-                    torrent = item;
-                    break;
-                };
-                const info = torrent orelse continue;
-                const status = J.str(info, "state") orelse continue;
-                if (std.mem.startsWith(u8, status, "stopped") or std.mem.startsWith(u8, status, "paused") or std.mem.eql(u8, status, "error") or std.mem.eql(u8, status, "missingFiles")) continue;
-                const progress = J.field(info, "progress");
-                const fraction: f64 = if (progress == .float) progress.float else if (progress == .integer) @floatFromInt(progress.integer) else continue;
-                if (!std.math.isFinite(fraction) or fraction < 0 or fraction >= 1) continue;
-                const resolution = J.num(J.field(J.field(record, "quality"), "quality"), "resolution") orelse 0;
-                if (fraction >= 0.1 and resolution > 1080) continue;
-                const m = try P.media(a, self.config, ref);
-                if (!(J.flag(m, "monitored") orelse false)) continue;
-                if (app == .radarr and (J.flag(m, "hasFile") orelse true)) continue;
-                const id = try self.createInternal(a, ref, policy, true);
+            self.scanApp(a, app, conn, torrents, policy) catch |err|
+                std.log.warn("automatic intake for {s}: {s}", .{ @tagName(app), @errorName(err) });
+        }
+    }
+    fn scanApp(self: *Runtime, a: A, app: P.AppKind, conn: T.Connection, torrents: J.Value, policy: E.Policy) !void {
+        const queue = try P.get(a, conn, "/api/v3/queue?page=1&pageSize=1000");
+        if ((J.num(queue, "totalRecords") orelse 1001) > 1000 or J.field(queue, "records") != .array) return error.QueueScopeUnknown;
+        for (J.items(queue, "records")) |record| {
+            const mid = J.num(record, if (app == .radarr) "movieId" else "seriesId") orelse continue;
+            const hash = J.str(record, "downloadId") orelse continue;
+            if (!J.validHash(hash)) continue;
+            const ref = P.Ref{ .app = app, .media_id = mid, .original_hash = try std.ascii.allocLowerString(a, hash) };
+            if (!self.allowed(ref)) continue;
+            {
                 const db = try self.pool.acquire(self.io);
                 defer self.pool.release(self.io, db);
-                try db.exec("INSERT INTO intake_seen(app,media_id,hash,job_id) VALUES(?1,?2,?3,?4) ON CONFLICT DO NOTHING", .{ @tagName(app), mid, ref.original_hash.?, id });
+                if (try db.row("SELECT 1 FROM intake_seen WHERE app=?1 AND media_id=?2 AND hash=?3", .{ @tagName(app), mid, ref.original_hash.? })) |row| {
+                    row.deinit();
+                    continue;
+                }
+                if (try db.row("SELECT 1 FROM live_jobs WHERE json_extract(state,'$.target.app')=?1 AND json_extract(state,'$.target.media_id')=?2 AND (json_extract(state,'$.stage') IN ('queued','analyzing','claiming','compact','upgrading') OR json_extract(state,'$.token') IS NOT NULL OR json_extract(state,'$.removal_confirmed') = 1)", .{ @tagName(app), mid })) |row| {
+                    row.deinit();
+                    continue;
+                }
             }
+            var torrent: ?J.Value = null;
+            for (J.array(torrents)) |item| if (std.ascii.eqlIgnoreCase(J.str(item, "hash") orelse "", hash)) {
+                torrent = item;
+                break;
+            };
+            const info = torrent orelse continue;
+            const status = J.str(info, "state") orelse continue;
+            if (std.mem.startsWith(u8, status, "stopped") or std.mem.startsWith(u8, status, "paused") or std.mem.eql(u8, status, "error") or std.mem.eql(u8, status, "missingFiles")) continue;
+            const progress = J.field(info, "progress");
+            const fraction: f64 = if (progress == .float) progress.float else if (progress == .integer) @floatFromInt(progress.integer) else continue;
+            if (!std.math.isFinite(fraction) or fraction < 0 or fraction >= 1) continue;
+            const resolution = J.num(J.field(J.field(record, "quality"), "quality"), "resolution") orelse 0;
+            if (fraction >= 0.1 and resolution > 1080) continue;
+            const m = try P.media(a, self.config, ref);
+            if (!(J.flag(m, "monitored") orelse false)) continue;
+            if (app == .radarr and (J.flag(m, "hasFile") orelse true)) continue;
+            const id = try self.createInternal(a, ref, policy, true);
+            const db = try self.pool.acquire(self.io);
+            defer self.pool.release(self.io, db);
+            try db.exec("INSERT INTO intake_seen(app,media_id,hash,job_id) VALUES(?1,?2,?3,?4) ON CONFLICT DO NOTHING", .{ @tagName(app), mid, ref.original_hash.?, id });
         }
+        try self.scanMissing(a, app, conn, J.items(queue, "records"), policy);
+    }
+    fn scanMissing(self: *Runtime, a: A, app: P.AppKind, conn: T.Connection, queue: []const J.Value, policy: E.Policy) !void {
+        // Queue ownership is per title. Feed the controller one new plan per app per scan.
+        var page: usize = 1;
+        while (true) : (page += 1) {
+            const path = if (app == .radarr) "/api/v3/movie" else try std.fmt.allocPrint(
+                a,
+                "/api/v3/wanted/missing?page={d}&pageSize=100&sortKey=airDateUtc&sortDirection=ascending&monitored=true",
+                .{page},
+            );
+            const response = try P.get(a, conn, path);
+            const records = if (app == .radarr) response else J.field(response, "records");
+            if (records != .array) return error.InvalidUpstreamResponse;
+            for (J.array(records)) |record| {
+                if (J.flag(record, "monitored") != true or J.flag(record, "hasFile") != false) continue;
+                if (app == .radarr and J.flag(record, "isAvailable") != true) continue;
+                const mid = J.num(record, if (app == .radarr) "id" else "seriesId") orelse continue;
+                const episode_id = if (app == .sonarr) J.num(record, "id") orelse continue else 0;
+                if (mid <= 0 or (app == .sonarr and episode_id <= 0)) continue;
+                const ref = P.Ref{
+                    .app = app,
+                    .media_id = mid,
+                    .episode_ids = if (app == .sonarr) &.{episode_id} else &.{},
+                };
+                if (!self.allowed(ref)) continue;
+                if (try self.missingAlreadyManaged(ref, episode_id, queue)) continue;
+                _ = try self.createInternal(a, ref, policy, true);
+                return;
+            }
+            if (app == .radarr) return;
+            const total = J.num(response, "totalRecords") orelse return error.InvalidUpstreamResponse;
+            if (J.array(records).len == 0 or total <= @as(i64, @intCast(page * 100))) return;
+        }
+    }
+    fn missingAlreadyManaged(self: *Runtime, ref: P.Ref, episode_id: i64, queue: []const J.Value) !bool {
+        const media_key = if (ref.app == .radarr) "movieId" else "seriesId";
+        for (queue) |record| if (J.num(record, media_key) == ref.media_id) return true;
+        const db = try self.pool.acquire(self.io);
+        defer self.pool.release(self.io, db);
+        const row = (try db.row(
+            \\SELECT 1 FROM live_jobs
+            \\WHERE json_extract(state,'$.target.app')=?1 AND json_extract(state,'$.target.media_id')=?2
+            \\AND (json_extract(state,'$.stage') IN ('queued','analyzing','claiming','compact','upgrading')
+            \\     OR json_extract(state,'$.token') IS NOT NULL
+            \\     OR ?3=0
+            \\     OR EXISTS (SELECT 1 FROM json_each(state,'$.target.episode_ids') WHERE value=?3))
+            \\LIMIT 1
+        , .{ @tagName(ref.app), ref.media_id, episode_id })) orelse return false;
+        row.deinit();
+        return true;
     }
     fn vpn(self: *Runtime, a: A) !void {
         const connection = self.config.vpn_health orelse return error.ExecutionNotAllowed;
@@ -432,14 +487,18 @@ pub const Runtime = struct {
         try self.restoreOriginal(a, id, state);
         if (state.token != null) try self.coordinator(a, id, state, true);
     }
-    fn queueHash(self: *Runtime, a: A, state: State, title: []const u8, episode_id: ?i64) !?[]const u8 {
+    fn queueHash(self: *Runtime, a: A, state: State, title: []const u8, episode_id: ?i64, expected_hash: ?[]const u8) !?[]const u8 {
         const queue = try P.get(a, try P.connection(self.config, state.target.app), "/api/v3/queue?page=1&pageSize=1000");
         for (J.items(queue, "records")) |record| {
             if (!queueRecordInScope(state, record)) continue;
             if (episode_id) |episode| {
                 if ((J.num(record, "episodeId") orelse episode) != episode) continue;
             }
-            if (std.mem.eql(u8, J.str(record, "title") orelse "", title)) return J.str(record, "downloadId");
+            const hash = J.str(record, "downloadId") orelse continue;
+            if (!J.validHash(hash)) continue;
+            if (expected_hash) |expected| if (std.ascii.eqlIgnoreCase(expected, hash)) return hash;
+            if (!releaseTitleMatches(J.str(record, "title") orelse "", title)) continue;
+            if (expected_hash == null or try self.grabRecorded(a, state, .{ .hash = hash, .episode_id = episode_id }, title)) return hash;
         }
         return null;
     }
@@ -456,17 +515,24 @@ pub const Runtime = struct {
         for ([_]bool{ false, true }) |upgrade| {
             const releases = if (upgrade) try activeUpgrades(a, state) else try choices(a, analysis, false);
             for (releases) |release| {
-                const title_matches = std.mem.eql(u8, J.str(record, "title") orelse "", release.candidate.title);
-                const matches = if (release.info_hash) |value| std.ascii.eqlIgnoreCase(value, hash) else title_matches;
-                if (!matches) continue;
+                if (release.candidate.episode_id != 0 and
+                    (J.num(record, "episodeId") orelse release.candidate.episode_id) != release.candidate.episode_id) continue;
+                const hash_matches = if (release.info_hash) |value| std.ascii.eqlIgnoreCase(value, hash) else false;
+                const title_matches = releaseTitleMatches(J.str(record, "title") orelse "", release.candidate.title);
+                if (!hash_matches and !title_matches) continue;
                 const role: []const u8 = if (upgrade) "grab_upgrade" else "grab_compact";
                 const key = if (release.candidate.episode_id == 0) try std.fmt.allocPrint(a, "{d}:{s}", .{ state.generation, role }) else try std.fmt.allocPrint(a, "{d}:{s}:{d}", .{ state.generation, role, release.candidate.episode_id });
-                const db = try self.pool.acquire(self.io);
-                defer self.pool.release(self.io, db);
-                if (try db.row("SELECT 1 FROM live_effects WHERE job_id=?1 AND effect_key=?2 AND status IN ('sending','sent','uncertain')", .{ id, key })) |row| {
+                const needs_history = !hash_matches and release.info_hash != null;
+                {
+                    const db = try self.pool.acquire(self.io);
+                    defer self.pool.release(self.io, db);
+                    const row = (try db.row("SELECT 1 FROM live_effects WHERE job_id=?1 AND effect_key=?2 AND (status='sent' OR (?3 AND status IN ('sending','uncertain')))", .{ id, key, !needs_history })) orelse continue;
                     row.deinit();
-                    return true;
                 }
+                if (!needs_history or try self.grabRecorded(a, state, .{
+                    .hash = hash,
+                    .episode_id = if (release.candidate.episode_id == 0) null else release.candidate.episode_id,
+                }, release.candidate.title)) return true;
             }
         }
         return false;
@@ -523,15 +589,26 @@ pub const Runtime = struct {
         if (download.episode_id) |episode| return (J.num(record, "episodeId") orelse episode) == episode;
         return true;
     }
-    fn importRecorded(self: *Runtime, a: A, state: State, download: Download) !bool {
-        const conn = try P.connection(self.config, state.target.app);
+    fn downloadHistory(self: *Runtime, a: A, app: P.AppKind, hash: []const u8) ![]const J.Value {
+        const conn = try P.connection(self.config, app);
         // Arr exposes qBittorrent IDs in upper case, while qBittorrent uses lower case.
-        const download_id = try std.ascii.allocUpperString(a, download.hash);
+        const download_id = try std.ascii.allocUpperString(a, hash);
         const path = try std.fmt.allocPrint(a, "/api/v3/history?page=1&pageSize=20&sortKey=date&sortDirection=descending&downloadId={s}", .{download_id});
         const history = try P.get(a, conn, path);
         const records = J.field(history, "records");
         if (records != .array) return error.InvalidUpstreamResponse;
-        for (J.array(records)) |record| {
+        return J.array(records);
+    }
+    fn grabRecorded(self: *Runtime, a: A, state: State, download: Download, title: []const u8) !bool {
+        for (try self.downloadHistory(a, state.target.app, download.hash)) |record| {
+            if (!downloadInScope(state, record, download)) continue;
+            if (!std.mem.eql(u8, J.str(record, "eventType") orelse "", "grabbed")) continue;
+            if (releaseTitleMatches(J.str(record, "sourceTitle") orelse "", title)) return true;
+        }
+        return false;
+    }
+    fn importRecorded(self: *Runtime, a: A, state: State, download: Download) !bool {
+        for (try self.downloadHistory(a, state.target.app, download.hash)) |record| {
             if (!downloadInScope(state, record, download)) continue;
             const event = J.str(record, "eventType") orelse continue;
             return std.mem.eql(u8, event, "downloadFolderImported");
@@ -621,7 +698,7 @@ pub const Runtime = struct {
             try self.save(a, id, state, if (upgrade) "upgrade_grabbed" else "compact_grabbed", release.candidate.title);
         }
         const episode_id: ?i64 = if (release.candidate.episode_id == 0) null else release.candidate.episode_id;
-        const found = try self.queueHash(a, state.*, release.candidate.title, episode_id);
+        const found = try self.queueHash(a, state.*, release.candidate.title, episode_id, release.info_hash);
         var known: ?[]const u8 = null;
         for (state.downloads) |tracked| {
             if (tracked.episode_id == episode_id and tracked.compact == !upgrade) known = tracked.hash;
@@ -837,6 +914,18 @@ pub const Runtime = struct {
         }
     }
 };
+fn releaseTitleMatches(left: []const u8, right: []const u8) bool {
+    const separators = " -";
+    var lhs = std.mem.tokenizeAny(u8, left, separators);
+    var rhs = std.mem.tokenizeAny(u8, right, separators);
+    var matched = false;
+    while (lhs.next()) |token| {
+        if (!std.ascii.eqlIgnoreCase(token, rhs.next() orelse return false)) return false;
+        matched = true;
+    }
+    return matched and rhs.next() == null;
+}
+
 pub fn summary(id: i64, state: State) Summary {
     return .{ .id = id, .target = state.target, .title = if (state.analysis) |analysis| analysis.report.title else "Analyzing title…", .stage = state.stage, .error_code = state.error_code, .created_at_ms = state.created_at_ms, .updated_at_ms = state.updated_at_ms, .compact_hash = state.compact_hash, .upgrade_hash = state.upgrade_hash };
 }

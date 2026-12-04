@@ -30,6 +30,10 @@ class Upstream(BaseHTTPRequestHandler):
     original_present = True
     torrent_hashes = []
     movie_queue = []
+    missing_movies = []
+    missing_episodes = []
+    series_queued = True
+    different_compact_hash = False
     history = []
     queue_requests = 0
     def log_message(self,*args): pass
@@ -37,6 +41,8 @@ class Upstream(BaseHTTPRequestHandler):
         body=json.dumps(data).encode(); self.send_response(status); self.send_header('Content-Type','application/json'); self.send_header('Content-Length',str(len(body))); self.end_headers();self.wfile.write(body)
     def do_GET(self):
         p=urlparse(self.path).path
+        if p=='/api/v3/movie':return self.reply(self.missing_movies)
+        if p=='/api/v3/wanted/missing':return self.reply({'totalRecords':len(self.missing_episodes),'records':self.missing_episodes})
         if p=='/api/v3/series/9':return self.reply({'id':9,'title':'Fixture Series','qualityProfileId':1,'originalLanguage':{'id':1},'runtime':45,'monitored':True})
         if p=='/api/v2/torrents/info':
             torrents=[{'hash':'c'*40,'name':'Fixture Series','size':self.original_size,'progress':self.original_progress,'state':self.original_state}] if self.original_present else []
@@ -68,6 +74,7 @@ class Upstream(BaseHTTPRequestHandler):
             return self.reply(profile,200 if profile else 404)
         if p=='/api/v3/release':
             releases=[{'guid':g,'title':g,'indexerId':1,'size':size,'seeders':30,'quality':{'quality':{'id':qid,'name':name,'resolution':res}},'languages':[{'id':1}],'customFormatScore':score,'customFormats':[{'id':1 if qid==7 else 2}],'approved':not (self.reject_compact and g=='compact'),'rejected':self.reject_compact and g=='compact','temporarilyRejected':False,'downloadAllowed':True,'protocol':'torrent','infoHash':h*40} for g,size,qid,name,res,score,h in [('compact',2*1024**3,7,'Bluray-1080p',1080,20,'a'),('upgrade',15*1024**3,19,'Bluray-2160p',2160,1000,'b')]]
+            if self.different_compact_hash:releases[0]['title']='Fixture 1080p Group'
             if self.upgrade_change == 'blocked':
                 releases[1].update(approved=False, rejected=True, downloadAllowed=False, rejections=['Release is blocklisted'])
             elif self.upgrade_change == 'missing':
@@ -85,7 +92,7 @@ class Upstream(BaseHTTPRequestHandler):
             return self.reply({'records':[record for record in self.history if record['downloadId']==download_id]})
         if p=='/api/v3/queue':
             type(self).queue_requests+=1
-            return self.reply({'totalRecords':8,'records':self.movie_queue + ([{'movieId':48,'downloadId':self.external_hash*40,'title':'compact'}] if self.external_movie else []) + ([{'seriesId':9,'episodeId':self.external_episode,'downloadId':'e'*40,'title':'External episode'}] if self.external_episode else []) + ([{'movieId':48,'downloadId':'d'*40}] if self.active_movie else []) + ([{'movieId':48,'downloadId':'c'*40,'quality':{'quality':{'id':self.original_quality,'resolution':2160 if self.original_quality==19 else 1080}},'customFormatScore':1000 if self.original_quality==19 else 20,'customFormats':[{'id':2 if self.original_quality==19 else 1}]}] if self.source_movie else []) + [{'seriesId':9,'episodeId':449+n,'downloadId':'c'*40,'quality':{'quality':{'id':19,'resolution':2160}},'customFormatScore':1000,'customFormats':[{'id':2}]} for n in range(1,9)]})
+            return self.reply({'totalRecords':8,'records':self.movie_queue + ([{'movieId':48,'downloadId':self.external_hash*40,'title':'compact'}] if self.external_movie else []) + ([{'seriesId':9,'episodeId':self.external_episode,'downloadId':'e'*40,'title':'External episode'}] if self.external_episode else []) + ([{'movieId':48,'downloadId':'d'*40}] if self.active_movie else []) + ([{'movieId':48,'downloadId':'c'*40,'quality':{'quality':{'id':self.original_quality,'resolution':2160 if self.original_quality==19 else 1080}},'customFormatScore':1000 if self.original_quality==19 else 20,'customFormats':[{'id':2 if self.original_quality==19 else 1}]}] if self.source_movie else []) + [{'seriesId':9,'episodeId':449+n,'downloadId':'c'*40,'quality':{'quality':{'id':19,'resolution':2160}},'customFormatScore':1000,'customFormats':[{'id':2}]} for n in range(1,9) if self.series_queued]})
         return self.reply({},404)
     def do_POST(self):
         p=self.path; raw=self.rfile.read(int(self.headers.get('Content-Length','0')))
@@ -102,6 +109,8 @@ class Upstream(BaseHTTPRequestHandler):
             if hash not in self.torrent_hashes:
                 type(self).torrent_hashes.append(hash)
             type(self).grabs.append(guid)
+            if guid=='compact' and self.different_compact_hash:
+                type(self).history.append({'movieId':48,'downloadId':'F'*40,'sourceTitle':'Fixture 1080p Group','eventType':'grabbed'})
             return self.reply({})
         return self.reply({},404)
 
@@ -112,6 +121,10 @@ class ControllerContract(unittest.TestCase):
         Upstream.original_present=True
         Upstream.torrent_hashes=[]
         Upstream.movie_queue=[]
+        Upstream.missing_movies=[]
+        Upstream.missing_episodes=[]
+        Upstream.series_queued=True
+        Upstream.different_compact_hash=False
         Upstream.history=[]
         Upstream.queue_requests=0
         self.server=ThreadingHTTPServer(('127.0.0.1',0),Upstream)
@@ -449,6 +462,49 @@ class ControllerContract(unittest.TestCase):
             self.assertEqual(Upstream.controls,[]);self.assertEqual(Upstream.grabs,[])
             request(f'/api/jobs/{id}/cancel',{});self.wait_stage(id,'cancelled')
             request(f'/api/jobs/{id}/analyze',{});self.wait_stage(id,'ready')
+
+    def test_missing_movie_starts_compact_and_upgrades_after_arr_renames_queue_entry(self):
+        Upstream.missing_movies=[{'id':48,'monitored':True,'hasFile':False,'isAvailable':True}]
+        Upstream.different_compact_hash=True
+        self.standalone(automatic=True)
+        for _ in range(100):
+            jobs=request('/api/jobs')[1]['items']
+            if Upstream.grabs:break
+            time.sleep(.1)
+        self.assertEqual(Upstream.grabs,['compact'])
+        self.assertIsNone(jobs[0]['target']['original_hash'])
+        job_id=jobs[0]['id']
+        # Arr reports a different torrent hash and a hyphen before the group.
+        # Its grab history still links the queue record to the requested release.
+        Upstream.movie_queue=[{'movieId':48,'downloadId':'F'*40,'title':'Fixture 1080p-Group'}]
+        for _ in range(100):
+            detail=request(f'/api/jobs/{job_id}')[1]
+            if (detail['job']['compact_hash'] or '').lower()=='f'*40:break
+            time.sleep(.1)
+        self.assertEqual(detail['job']['stage'],'compact')
+        self.assertEqual(detail['job']['compact_hash'].lower(),'f'*40)
+        Upstream.movie_queue=[]
+        Upstream.file={'id':10,'quality':{'quality':{'id':7}},'customFormatScore':20}
+        self.wait_stage(job_id,'upgrading')
+        self.assertEqual(Upstream.grabs,['compact','upgrade'])
+        Upstream.file={'id':11,'quality':{'quality':{'id':19}},'customFormatScore':1000}
+        self.wait_stage(job_id,'completed')
+
+    def test_allowed_missing_sonarr_episode_starts_without_queue_entry(self):
+        Upstream.series_queued=False
+        Upstream.missing_episodes=[{'seriesId':9,'id':450,'monitored':True,'hasFile':False}]
+        self.stop()
+        path=self.folder/'connections.json'
+        config=json.loads(path.read_text())
+        config['execution'].update(standalone=True,automatic=True,allowed_series_ids=[9])
+        path.write_text(json.dumps(config))
+        self.start()
+        for _ in range(100):
+            jobs=request('/api/jobs')[1]['items']
+            if Upstream.grabs:break
+            time.sleep(.1)
+        self.assertEqual(Upstream.grabs,['compact-450'])
+        self.assertEqual(jobs[0]['target'],{'app':'sonarr','media_id':9,'episode_ids':[450],'original_hash':None})
 
     def test_automatic_intake_is_durable_and_uses_no_legacy_coordinator(self):
         Upstream.source_movie=True;self.standalone(automatic=True)
