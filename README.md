@@ -70,6 +70,10 @@ Open [http://127.0.0.1:5882](http://127.0.0.1:5882). This starts the UI and simu
 
 For Compose, release tags and persistent configuration, see [container deployment](docs/publication.md).
 
+### Automate the compact copy and upgrade
+
+Follow the [automatic setup and troubleshooting guide](docs/automatic.md) to configure a monitored title, choose initial and final profiles, and verify both imports. The guide also explains how to handle the old torrent after Arr replaces the library file.
+
 ### Build from source
 
 Requirements: Zig **0.17.1**, Node.js **22.18+**, npm, pkg-config, libcurl development headers and a C toolchain. Node 26 is used in CI. SQLite is bundled; no database server is required.
@@ -98,6 +102,7 @@ For UI development, run `npm run dev --prefix frontend` alongside the backend. R
 | Guide | Contents |
 | --- | --- |
 | [Connections](docs/connections.md) | Private configuration and upstream access |
+| [Automatic downloads and upgrades](docs/automatic.md) | Setup, Seerr integration, profile choices, troubleshooting and torrent cleanup |
 | [Execution and recovery](docs/execution.md) | Supported scopes, ownership and action safeguards |
 | [Docker and publishing](docs/publication.md) | Container deployment and release pipeline |
 | [HTTP API](docs/api.md) | Routes, requests and capabilities |
