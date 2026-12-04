@@ -11,7 +11,8 @@
     "test": "node --test tests/*.test.ts",
     "lint": "eslint src tests vite.config.ts",
     "test:coverage": "node --experimental-test-coverage --test-reporter=spec --test-reporter-destination=stdout --test-reporter=lcov --test-reporter-destination=coverage/lcov.info --test tests/*.test.ts",
-    "pretest:coverage": "node -e \"require('node:fs').mkdirSync('coverage', {recursive: true})\""
+    "pretest:coverage": "node -e \"require('node:fs').mkdirSync('coverage', {recursive: true})\"",
+    "test:e2e": "npm run build && playwright test"
   },
   "dependencies": {
     "@tanstack/react-query": "5.108.0",
@@ -23,6 +24,7 @@
   },
   "devDependencies": {
     "@eslint/js": "10.0.1",
+    "@playwright/test": "1.65.2",
     "@types/react": "19.2.14",
     "@types/react-dom": "19.2.3",
     "@vitejs/plugin-react": "6.3.0",

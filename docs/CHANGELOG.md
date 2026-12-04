@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.4.0-alpha.12 — Browser operator tests
+
+- Gate publication on browser tests covering profile settings, plan analysis and safe cancellation, and localized history on mobile.
+
 ## 0.4.0-alpha.11 — Runtime build timings
 
 - Report BuildKit dependency, frontend, Zig compilation, and contract suite timings in CI, with cache hits identified separately.
