@@ -38,3 +38,13 @@ zig build test
 For adapter or controller changes, also run the relevant API and controller contracts in `tests/`. Use disposable databases and synthetic service fixtures, with live execution disabled. See [CI security coverage](docs/security-ci.md) for the independent security gates.
 
 Use English for source code, documentation and new UI messages, and keep the Brazilian Portuguese catalog in sync. Do not include private connection files, credentials, production databases or personal infrastructure details in commits, logs or issue reports.
+
+Run the browser suite with a fresh Chromium install and the production frontend build:
+
+```sh
+cd frontend
+npx playwright install chromium
+npm run test:e2e
+```
+
+The tests serve static files on loopback and intercept all API calls with disposable fixtures. Unmatched API and external requests are blocked. On CI failure, download the `browser-test-failures` artifact and open a trace with `npx playwright show-trace path/to/trace.zip`.
