@@ -366,5 +366,16 @@
   "External download detected; restoring the original needs attention.": "Foi detectado um download externo. A retomada do download original precisa de atenção.",
   "Another app changed this download. Prontarr released control and preserved the replacement; native cleanup and upgrades remain enabled.": "Outro app alterou este download. O Prontarr cedeu o controle e preservou a substituição. A limpeza e os upgrades nativos continuam disponíveis.",
   "The existing compact download was adopted without another grab.": "O plano passou a acompanhar o download compacto já existente.",
-  "A library copy is already available; native upgrades remain unchanged.": "Já existe uma cópia na biblioteca. O Radarr ou o Sonarr continua responsável pelos upgrades nativos."
+  "A library copy is already available; native upgrades remain unchanged.": "Já existe uma cópia na biblioteca. O Radarr ou o Sonarr continua responsável pelos upgrades nativos.",
+  "Planned": "Planejado",
+  "Sending": "Enviando",
+  "Accepted by Arr": "Aceito pelo Arr",
+  "Response uncertain": "Resposta incerta",
+  "Confirmed by Arr queue or history": "Confirmado pela fila ou pelo histórico do Arr",
+  "Arr requests": "Solicitações ao Arr",
+  "Upgrade": "Upgrade",
+  "A request may already have reached Arr. Check the queue and import history before reanalyzing.": "Uma solicitação pode já ter chegado ao Arr. Consulte a fila e o histórico de importação antes de reanalisar.",
+  "Check Arr queue and history": "Consultar fila e histórico do Arr",
+  "Could not check Arr queue and history.": "Não foi possível consultar a fila e o histórico do Arr.",
+  "UnconfirmedGrab": "Uma solicitação ao Arr ainda não foi confirmada."
 }

@@ -125,6 +125,9 @@ pub const Runtime = struct {
                 state.policy = try std.json.parseFromSliceLeaky(E.Policy, a, row.text(0), .{});
             } else state.policy = .{};
         }
+        for (try self.grabEffects(a, id, state)) |record| {
+            if (record.status == .sending or record.status == .uncertain) return error.UnconfirmedGrab;
+        }
         state.stage = .queued;
         state.analysis = null;
         state.error_code = null;
@@ -138,6 +141,37 @@ pub const Runtime = struct {
         state.generation += 1;
         try self.save(a, id, &state, "analysis_requested", "New analysis requested with current default profiles and limits.");
     }
+    pub const GrabEffect = struct {
+        stage: enum { compact, upgrade },
+        status: enum { planned, sending, sent, uncertain, confirmed },
+    };
+
+    pub fn grabEffects(self: *Runtime, a: A, id: i64, state: State) ![]const GrabEffect {
+        const db = try self.pool.acquire(self.io);
+        defer self.pool.release(self.io, db);
+        var rows = try db.rows("SELECT effect_key,status FROM live_effects WHERE job_id=?1 AND kind='arr_grab' AND substr(effect_key,1,instr(effect_key,':')-1)=CAST(?2 AS TEXT) ORDER BY id", .{ id, state.generation });
+        defer rows.deinit();
+        var list: std.ArrayList(GrabEffect) = .empty;
+        while (rows.next()) |row| {
+            const key = row.text(0);
+            const status = std.meta.stringToEnum(@FieldType(GrabEffect, "status"), row.text(1)) orelse continue;
+            try list.append(a, .{ .stage = if (std.mem.indexOf(u8, key, ":grab_upgrade") != null) .upgrade else .compact, .status = status });
+        }
+        if (rows.err) |err| return err;
+        return list.items;
+    }
+
+    pub fn reconcileGrabs(self: *Runtime, a: A, id: i64, state: State) !void {
+        const analysis = state.analysis orelse return;
+        for ([_]bool{ false, true }) |upgrade| {
+            const releases = if (upgrade) try activeUpgrades(a, state) else try choices(a, analysis, false);
+            for (releases) |release| {
+                const key = try grabKey(a, state, release, upgrade);
+                try self.confirmGrab(a, id, state, release, key);
+            }
+        }
+    }
+
     pub fn allowed(self: *const Runtime, ref: P.Ref) bool {
         if (!self.config.execution.enabled) return false;
         if ((ref.app == .radarr and self.config.execution.allow_all_movies) or (ref.app == .sonarr and self.config.execution.allow_all_series)) return true;
@@ -465,7 +499,7 @@ pub const Runtime = struct {
     fn effectStatus(self: *Runtime, id: i64, key: []const u8, status: []const u8) !void {
         const db = try self.pool.acquire(self.io);
         defer self.pool.release(self.io, db);
-        try db.exec("UPDATE live_effects SET status=?1 WHERE job_id=?2 AND effect_key=?3", .{ status, id, key });
+        try db.exec("UPDATE live_effects SET status=?1,sent_at=CASE WHEN ?1='sending' THEN strftime('%Y-%m-%dT%H:%M:%fZ','now') ELSE sent_at END WHERE job_id=?2 AND effect_key=?3 AND (status!='confirmed' OR ?1='confirmed')", .{ status, id, key });
     }
     fn controlTorrent(self: *Runtime, a: A, id: i64, state: State, hash: []const u8, start: bool) !void {
         if (!J.validHash(hash)) return error.InvalidTorrentHash;
@@ -526,7 +560,7 @@ pub const Runtime = struct {
                 {
                     const db = try self.pool.acquire(self.io);
                     defer self.pool.release(self.io, db);
-                    const row = (try db.row("SELECT 1 FROM live_effects WHERE job_id=?1 AND effect_key=?2 AND (status='sent' OR (?3 AND status IN ('sending','uncertain')))", .{ id, key, !needs_history })) orelse continue;
+                    const row = (try db.row("SELECT 1 FROM live_effects WHERE job_id=?1 AND effect_key=?2 AND (status IN ('sent','confirmed') OR (?3 AND status IN ('sending','uncertain')))", .{ id, key, !needs_history })) orelse continue;
                     row.deinit();
                 }
                 if (!needs_history or try self.grabRecorded(a, state, .{
@@ -674,9 +708,52 @@ pub const Runtime = struct {
         if (waiting) try self.save(a, id, state, "", "");
         return waiting;
     }
+    fn grabKey(a: A, state: State, release: P.Release, upgrade: bool) ![]const u8 {
+        const role: []const u8 = if (upgrade) "grab_upgrade" else "grab_compact";
+        const episode = release.candidate.episode_id;
+        return if (episode == 0)
+            std.fmt.allocPrint(a, "{d}:{s}", .{ state.generation, role })
+        else
+            std.fmt.allocPrint(a, "{d}:{s}:{d}", .{ state.generation, role, episode });
+    }
+
+    fn confirmGrab(self: *Runtime, a: A, id: i64, state: State, release: P.Release, key: []const u8) !void {
+        {
+            const db = try self.pool.acquire(self.io);
+            defer self.pool.release(self.io, db);
+            const row = (try db.row("SELECT 1 FROM live_effects WHERE job_id=?1 AND effect_key=?2 AND status IN ('sending','uncertain','sent')", .{ id, key })) orelse return;
+            row.deinit();
+        }
+        const episode_id: ?i64 = if (release.candidate.episode_id == 0) null else release.candidate.episode_id;
+        const queued = try self.queueHash(a, state, release.candidate.title, episode_id, release.info_hash);
+        if (queued == null or release.info_hash == null) {
+            const hash = queued orelse release.info_hash orelse return;
+            if (!J.validHash(hash)) return;
+            const download: Download = .{ .hash = hash, .episode_id = episode_id, .compact = false };
+            var confirmed = false;
+            for (try self.downloadHistory(a, state.target.app, hash)) |record| {
+                if (!downloadInScope(state, record, download)) continue;
+                const event = J.str(record, "eventType") orelse continue;
+                const title_matches = releaseTitleMatches(J.str(record, "sourceTitle") orelse "", release.candidate.title);
+                if (!(std.mem.eql(u8, event, "grabbed") and title_matches) and
+                    !(std.mem.eql(u8, event, "downloadFolderImported") and release.info_hash != null)) continue;
+                const db = try self.pool.acquire(self.io);
+                defer self.pool.release(self.io, db);
+                const row = (try db.row("SELECT 1 FROM live_effects WHERE job_id=?1 AND effect_key=?2 AND julianday(?3)>=julianday(sent_at)", .{ id, key, J.str(record, "date") orelse continue })) orelse continue;
+                row.deinit();
+                confirmed = true;
+                break;
+            }
+            if (!confirmed) return;
+        }
+        const db = try self.pool.acquire(self.io);
+        defer self.pool.release(self.io, db);
+        try db.exec("UPDATE live_effects SET status='confirmed' WHERE job_id=?1 AND effect_key=?2 AND status IN ('sending','sent','uncertain')", .{ id, key });
+    }
+
     fn grab(self: *Runtime, a: A, id: i64, state: *State, release: P.Release, upgrade: bool) !void {
         if (release.guid.len == 0) return error.ExistingReleaseCannotBeGrabbed;
-        const key = if (release.candidate.episode_id == 0) try std.fmt.allocPrint(a, "{d}:{s}", .{ state.generation, if (upgrade) "grab_upgrade" else "grab_compact" }) else try std.fmt.allocPrint(a, "{d}:{s}:{d}", .{ state.generation, if (upgrade) "grab_upgrade" else "grab_compact", release.candidate.episode_id });
+        const key = try grabKey(a, state.*, release, upgrade);
         try self.vpn(a);
         const first = try self.effect(a, id, key, "arr_grab");
         if (first) {
@@ -699,6 +776,7 @@ pub const Runtime = struct {
         }
         const episode_id: ?i64 = if (release.candidate.episode_id == 0) null else release.candidate.episode_id;
         const found = try self.queueHash(a, state.*, release.candidate.title, episode_id, release.info_hash);
+        if (found != null and release.info_hash != null) try self.effectStatus(id, key, "confirmed");
         var known: ?[]const u8 = null;
         for (state.downloads) |tracked| {
             if (tracked.episode_id == episode_id and tracked.compact == !upgrade) known = tracked.hash;
@@ -939,6 +1017,9 @@ pub fn migrate(conn: DB.Conn) !void {
         \\CREATE TABLE IF NOT EXISTS intake_seen(app TEXT NOT NULL,media_id INTEGER NOT NULL,hash TEXT NOT NULL,job_id INTEGER,PRIMARY KEY(app,media_id,hash));
         \\PRAGMA user_version=3;
     );
+    if (try conn.row("SELECT 1 FROM pragma_table_info('live_effects') WHERE name='sent_at'", .{})) |row| {
+        row.deinit();
+    } else try conn.execNoArgs("ALTER TABLE live_effects ADD COLUMN sent_at TEXT;");
 }
 pub fn lockProcess(a: A, path: []const u8) !c_int {
     const file = try std.fmt.allocPrintSentinel(a, "{s}.controller.lock", .{path}, 0);

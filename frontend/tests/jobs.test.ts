@@ -15,6 +15,8 @@ const job = (stage: string) => ({
   stage,
   target: { app: "radarr" },
 });
+import { describeArrRequests, type GrabEffect } from "../src/job-utils.ts";
+
 test("plan search ignores accents and combines with lifecycle filters", () => {
   assert.equal(matchesJob(job("upgrading"), " AMELIE ", "active"), true);
   assert.equal(matchesJob(job("upgrading"), "radarr", "active"), true);
@@ -84,4 +86,33 @@ test("plan application and sorting preferences reject corrupt browser values", (
     assert.equal(isJobApp(value), true);
   for (const value of ["updated", "oldest", "title"])
     assert.equal(isJobSort(value), true);
+});
+
+test("Arr journal only permits checks for submitted or ambiguous requests", () => {
+  assert.deepEqual(describeArrRequests(), {
+    requests: [],
+    unconfirmed: false,
+    canCheck: false,
+  });
+  const cases = [
+    ["planned", "Planned", false, false],
+    ["sending", "Sending", true, true],
+    ["sent", "Accepted by Arr", false, true],
+    ["uncertain", "Response uncertain", true, true],
+    ["confirmed", "Confirmed by Arr queue or history", false, false],
+  ] as const;
+  for (const [status, label, unconfirmed, canCheck] of cases) {
+    const stage: GrabEffect["stage"] =
+      status === "sent" ? "upgrade" : "compact";
+    assert.deepEqual(describeArrRequests([{ stage, status }]), {
+      requests: [
+        {
+          stage: stage === "upgrade" ? "Upgrade" : "First copy",
+          status: label,
+        },
+      ],
+      unconfirmed,
+      canCheck,
+    });
+  }
 });

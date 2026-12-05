@@ -124,6 +124,7 @@ pub fn main(init: std.process.Init) !void {
     router.get("/api/jobs/:id", liveJob, .{});
     router.post("/api/jobs/:id/start", startLiveJob, .{});
     router.post("/api/jobs/:id/cancel", cancelLiveJob, .{});
+    router.post("/api/jobs/:id/reconcile", reconcileLiveJob, .{});
     router.post("/api/jobs/:id/analyze", analyzeLiveJob, .{});
     router.get("/api/library", library, .{});
     router.get("/api/library/:app/:id/episodes", libraryEpisodes, .{});
@@ -314,7 +315,7 @@ fn liveJob(app: *App, req: *httpz.Request, res: *httpz.Response) !void {
     const events = try app.controller.events(res.arena, id);
     var job = controller.summary(id, state);
     job.external_handoff = state.stage == .cancelled and events.len > 0 and std.mem.eql(u8, events[0].kind, "external_handoff");
-    try res.json(.{ .job = job, .report = if (state.analysis) |value| value.report else null, .events = events, .execution_allowed = app.controller.allowed(state.target) }, .{});
+    try res.json(.{ .job = job, .report = if (state.analysis) |value| value.report else null, .events = events, .grab_effects = try app.controller.grabEffects(res.arena, id, state), .execution_allowed = app.controller.allowed(state.target) }, .{});
 }
 fn startLiveJob(app: *App, req: *httpz.Request, res: *httpz.Response) !void {
     const id = jobId(req) catch return failure(res, 400, "Invalid ID.");
@@ -325,6 +326,12 @@ fn startLiveJob(app: *App, req: *httpz.Request, res: *httpz.Response) !void {
 fn cancelLiveJob(app: *App, req: *httpz.Request, res: *httpz.Response) !void {
     const id = jobId(req) catch return failure(res, 400, "Invalid ID.");
     app.controller.cancel(res.arena, id) catch |err| return failure(res, 409, @errorName(err));
+    try res.json(.{ .accepted = true }, .{});
+}
+fn reconcileLiveJob(app: *App, req: *httpz.Request, res: *httpz.Response) !void {
+    const id = jobId(req) catch return failure(res, 400, "Invalid ID.");
+    const state = app.controller.load(res.arena, id) catch return failure(res, 404, "Plan not found.");
+    app.controller.reconcileGrabs(res.arena, id, state) catch return failure(res, 502, "Could not check Arr queue and history.");
     try res.json(.{ .accepted = true }, .{});
 }
 fn analyzeLiveJob(app: *App, req: *httpz.Request, res: *httpz.Response) !void {

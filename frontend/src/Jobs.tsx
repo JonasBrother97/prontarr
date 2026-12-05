@@ -12,6 +12,8 @@ import {
   matchesJob,
   isJobFilter,
   jobErrorMessages,
+  describeArrRequests,
+  type GrabEffect,
   type JobFilter,
 } from "./job-utils.ts";
 type Target = {
@@ -134,6 +136,7 @@ export function Jobs() {
         job: Job;
         report: Report | null;
         execution_allowed: boolean;
+        grab_effects?: GrabEffect[];
         events: {
           id: number;
           kind: string;
@@ -184,6 +187,9 @@ export function Jobs() {
   }
   const data = detail.data;
   const report = data?.report;
+  const { requests, unconfirmed, canCheck } = describeArrRequests(
+    data?.grab_effects,
+  );
   const selectedCandidates =
     report?.candidates.filter(
       (c) =>
@@ -470,6 +476,7 @@ export function Jobs() {
               className="secondary"
               disabled={
                 staleDetails ||
+                unconfirmed ||
                 !["ready", "review", "cancelled", "completed"].includes(
                   data.job.stage,
                 ) ||
@@ -495,6 +502,37 @@ export function Jobs() {
               {t("Cancel and release control")}
             </button>
           </div>
+          {requests.length > 0 && (
+            <>
+              <h3>{t("Arr requests")}</h3>
+              <ul>
+                {requests.map((request, index) => (
+                  <li key={index}>
+                    {t(request.stage)} · {t(request.status)}
+                  </li>
+                ))}
+              </ul>
+              {unconfirmed && (
+                <p>
+                  {t(
+                    "A request may already have reached Arr. Check the queue and import history before reanalyzing.",
+                  )}
+                </p>
+              )}
+              {canCheck && (
+                <button
+                  type="button"
+                  className="secondary"
+                  disabled={staleDetails || action.isPending}
+                  onClick={() =>
+                    action.mutate({ id: data.job.id, action: "reconcile" })
+                  }
+                >
+                  {t("Check Arr queue and history")}
+                </button>
+              )}
+            </>
+          )}
           {!data.execution_allowed && (
             <p>
               {t(

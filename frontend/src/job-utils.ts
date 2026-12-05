@@ -65,3 +65,28 @@ export function sortJobs<
     return difference || a.id - b.id;
   });
 }
+
+const grabStatuses = {
+  planned: "Planned",
+  sending: "Sending",
+  sent: "Accepted by Arr",
+  uncertain: "Response uncertain",
+  confirmed: "Confirmed by Arr queue or history",
+} as const;
+export type GrabEffect = {
+  stage: "compact" | "upgrade";
+  status: keyof typeof grabStatuses;
+};
+
+export function describeArrRequests(effects: readonly GrabEffect[] = []) {
+  const requests = effects.map(({ stage, status }) => ({
+    stage: stage === "compact" ? "First copy" : "Upgrade",
+    status: grabStatuses[status],
+  }));
+  const unconfirmed = effects.some(
+    ({ status }) => status === "sending" || status === "uncertain",
+  );
+  const canCheck =
+    unconfirmed || effects.some(({ status }) => status === "sent");
+  return { requests, unconfirmed, canCheck };
+}

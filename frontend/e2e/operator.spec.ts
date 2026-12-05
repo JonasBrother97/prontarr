@@ -29,6 +29,7 @@ const test = base.extend<{
   upstream: {
     writes: { path: string; body: unknown }[];
     failDetail: boolean;
+    grabStatus: null | "uncertain" | "confirmed";
   };
 }>({
   upstream: [
@@ -36,6 +37,7 @@ const test = base.extend<{
       const state = {
         writes: [] as { path: string; body: unknown }[],
         failDetail: false,
+        grabStatus: null as null | "uncertain" | "confirmed",
       };
       const unexpected: string[] = [];
       let policy = {
@@ -66,6 +68,10 @@ const test = base.extend<{
           }
           if (method === "POST" && path === "/api/jobs/1/cancel") {
             stage = "cancelled";
+            return route.fulfill({ json: {} });
+          }
+          if (method === "POST" && path === "/api/jobs/1/reconcile") {
+            state.grabStatus = "confirmed";
             return route.fulfill({ json: {} });
           }
           if (method === "GET") {
@@ -126,6 +132,9 @@ const test = base.extend<{
                         job: { ...jobs[0], stage },
                         execution_allowed: true,
                         events: [],
+                        grab_effects: state.grabStatus
+                          ? [{ stage: "compact", status: state.grabStatus }]
+                          : [],
                         report: {
                           title: jobs[0].title,
                           profile_name: "Fixture Final",
@@ -271,4 +280,32 @@ test.describe("mobile with blocked browser storage", () => {
     await expect(page.locator("html")).toHaveAttribute("lang", "pt-BR");
     await expect(titles).toHaveText(["Ámbar Film"]);
   });
+});
+
+test("check an uncertain Arr request without resending it", async ({
+  page,
+  upstream,
+}) => {
+  upstream.grabStatus = "uncertain";
+  await page.goto("/#/jobs/1");
+  await expect(page.getByText(/Response uncertain/)).toBeVisible();
+  const reanalyze = page.getByRole("button", {
+    name: "Reanalyze with current defaults",
+  });
+  await page
+    .getByRole("button", { name: "Cancel and release control" })
+    .click();
+  await expect(page.getByText("Cancelled", { exact: true })).toBeVisible();
+  await expect(reanalyze).toBeDisabled();
+  await page
+    .getByRole("button", { name: "Check Arr queue and history" })
+    .click();
+  await expect(
+    page.getByText(/Confirmed by Arr queue or history/),
+  ).toBeVisible();
+  await expect(reanalyze).toBeEnabled();
+  expect(upstream.writes.map(({ path }) => path)).toEqual([
+    "/api/jobs/1/cancel",
+    "/api/jobs/1/reconcile",
+  ]);
 });
