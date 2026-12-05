@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.4.1 — Arr request recovery
+
+- Show the status of journaled Arr requests and let operators check the queue and history without resending a grab.
+- Require confirmation before reanalyzing a plan with an ambiguous request.
+
 ## 0.4.0 — Stable release
 
 - Start automatic compact plans for eligible missing Radarr movies and Sonarr episodes, including requests added with search-on-add disabled.

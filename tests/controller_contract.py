@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """Deterministic controller lifecycle; no homelab requests or real downloads."""
+from datetime import datetime, timezone
 import json, os, sqlite3, subprocess, tempfile, threading, time, unittest
 from pathlib import Path
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -36,6 +37,7 @@ class Upstream(BaseHTTPRequestHandler):
     different_compact_hash = False
     history = []
     queue_requests = 0
+    drop_grab_response = False
     def log_message(self,*args): pass
     def reply(self,data,status=200):
         body=json.dumps(data).encode(); self.send_response(status); self.send_header('Content-Type','application/json'); self.send_header('Content-Length',str(len(body))); self.end_headers();self.wfile.write(body)
@@ -109,6 +111,9 @@ class Upstream(BaseHTTPRequestHandler):
             if hash not in self.torrent_hashes:
                 type(self).torrent_hashes.append(hash)
             type(self).grabs.append(guid)
+            if self.drop_grab_response:
+                self.close_connection = True
+                return
             if guid=='compact' and self.different_compact_hash:
                 type(self).history.append({'movieId':48,'downloadId':'F'*40,'sourceTitle':'Fixture 1080p Group','eventType':'grabbed'})
             return self.reply({})
@@ -127,6 +132,7 @@ class ControllerContract(unittest.TestCase):
         Upstream.different_compact_hash=False
         Upstream.history=[]
         Upstream.queue_requests=0
+        Upstream.drop_grab_response=False
         self.server=ThreadingHTTPServer(('127.0.0.1',0),Upstream)
         self.thread=threading.Thread(target=self.server.serve_forever,daemon=True);self.thread.start()
         self.temp=tempfile.TemporaryDirectory(prefix='prontarr-controller-');self.folder=Path(self.temp.name)
@@ -242,6 +248,7 @@ class ControllerContract(unittest.TestCase):
         Upstream.file=None
         Upstream.external_movie=True
         Upstream.queue_requests=0
+        Upstream.drop_grab_response=False
         self.start()
         # The second queue request reaches Sonarr after Radarr intake runs.
         self.wait_for(lambda: Upstream.queue_requests >= 2)
@@ -274,6 +281,36 @@ class ControllerContract(unittest.TestCase):
         encoded=json.dumps(final)
         for secret in ['private-owner-token','fixture-secret','indexer_id','"guid"']:self.assertNotIn(secret,encoded)
         self.assertEqual((self.folder/'db.sqlite').stat().st_mode&0o777,0o600)
+    def test_uncertain_grab_is_preserved_and_checked_without_resending(self):
+        job = self.plan()
+        path = f'/api/jobs/{job}'
+        Upstream.drop_grab_response = True
+        self.assertEqual(request(path + '/start', {})[0], 202)
+        uncertain = [{'stage': 'compact', 'status': 'uncertain'}]
+        self.wait_for(lambda: request(path)[1].get('grab_effects') == uncertain)
+        self.stop()
+        self.start()
+        self.assertEqual(request(path)[1]['grab_effects'], uncertain)
+        self.assertEqual(request(path + '/reconcile', {})[0], 200)
+        self.assertEqual(request(path)[1]['grab_effects'], uncertain)
+        self.assertEqual(request(path + '/cancel', {})[0], 200)
+        self.wait_stage(job, 'cancelled')
+        self.assertEqual(request(path + '/analyze', {})[0], 409)
+        Upstream.history = [{
+            'movieId': 48, 'downloadId': 'A' * 40,
+            'sourceTitle': 'compact', 'eventType': 'grabbed',
+            'date': '2000-01-01T00:00:00Z',
+        }]
+        self.assertEqual(request(path + '/reconcile', {})[0], 200)
+        self.assertEqual(request(path)[1]['grab_effects'], uncertain)
+        Upstream.history[0]['date'] = datetime.now(timezone.utc).isoformat()
+        self.assertEqual(request(path + '/reconcile', {})[0], 200)
+        self.assertEqual(request(path)[1]['grab_effects'], [
+            {'stage': 'compact', 'status': 'confirmed'},
+        ])
+        self.assertEqual(Upstream.grabs, ['compact'])
+        self.assertEqual(request(path + '/analyze', {})[0], 200)
+
     def assert_changed_upgrade_stops_before_grab(self, change):
         job=self.plan()
         self.assertEqual(request(f'/api/jobs/{job}/start',{})[0],202)

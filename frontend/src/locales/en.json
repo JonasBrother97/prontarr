@@ -366,5 +366,16 @@
   "External download detected; restoring the original needs attention.": "External download detected; restoring the original needs attention.",
   "Another app changed this download. Prontarr released control and preserved the replacement; native cleanup and upgrades remain enabled.": "Another app changed this download. Prontarr released control and preserved the replacement; native cleanup and upgrades remain enabled.",
   "The existing compact download was adopted without another grab.": "The existing compact download was adopted without another grab.",
-  "A library copy is already available; native upgrades remain unchanged.": "A library copy is already available; native upgrades remain unchanged."
+  "A library copy is already available; native upgrades remain unchanged.": "A library copy is already available; native upgrades remain unchanged.",
+  "Planned": "Planned",
+  "Sending": "Sending",
+  "Accepted by Arr": "Accepted by Arr",
+  "Response uncertain": "Response uncertain",
+  "Confirmed by Arr queue or history": "Confirmed by Arr queue or history",
+  "Arr requests": "Arr requests",
+  "Upgrade": "Upgrade",
+  "A request may already have reached Arr. Check the queue and import history before reanalyzing.": "A request may already have reached Arr. Check the queue and import history before reanalyzing.",
+  "Check Arr queue and history": "Check Arr queue and history",
+  "Could not check Arr queue and history.": "Could not check Arr queue and history.",
+  "UnconfirmedGrab": "An Arr request is still unconfirmed."
 }
