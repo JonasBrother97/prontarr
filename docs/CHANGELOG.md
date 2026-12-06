@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.4.2 — Frontend tooling security update
+
+- Update the transitive development dependency minimatch to address GHSA-3924-r96c-gp9w. Includes Arr request recovery from 0.4.1, whose image publication was blocked by the security check.
+
 ## 0.4.1 — Arr request recovery
 
 - Show the status of journaled Arr requests and let operators check the queue and history without resending a grab.
